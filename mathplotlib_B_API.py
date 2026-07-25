@@ -5,6 +5,7 @@ from matplotlib.widgets import Slider
 from matplotlib.gridspec import GridSpec
 from matplotlib.collections import LineCollection
 from rich import print
+import copy
 
 class _dynamic:
     def __init__(self):
@@ -81,11 +82,409 @@ class _transform:
     def _update(self, _=None):
         self.ax._update_transform()
 
-    
+PRESETS = {
+    "dark": {
+        "display": {
+            "facecolor": "#1e1e1e",
+            "margin": 0.03,
+            "wspace": 0.12,
+            "hspace": 0.12,
+        },
+
+        "_ax": {
+            "facecolor": "#1e1e1e",
+            "foreground": "#d8d8d8",
+            "aspect": 1,
+        },
+
+        "_plot": {
+            "color": "#d8d8d8",
+        },
+
+        "_scatter": {
+            "color": "#d8d8d8",
+        },
+
+        "_slider": {
+            "facecolor": "#1e1e1e",
+            "track_color": "#555555",
+            "active_color": "#aaaaaa",
+            "text_color": "#d8d8d8",
+
+            # 1/100 của chiều NGẮN GridSpec cell
+            "ratio": 0.01,
+        },
+    },
+
+    "light": {
+        "display": {
+            "facecolor": "white",
+            "margin": 0.03,
+            "wspace": 0.12,
+            "hspace": 0.12,
+        },
+
+        "_ax": {
+            "facecolor": "white",
+            "foreground": "#222222",
+            "aspect": 1,
+        },
+
+        "_plot": {
+            "color": "#222222",
+        },
+
+        "_scatter": {
+            "color": "#222222",
+        },
+
+        "_slider": {
+            "facecolor": "white",
+            "track_color": "#dddddd",
+            "active_color": "#555555",
+            "text_color": "#222222",
+            "ratio": 0.01,
+        },
+    }
+}
+
+
+class _style:
+    def __init__(self):
+        self.style_dict = {}
+        self.owner = None
+
+    # .style("dark")
+    def __call__(self, style=None):
+
+        if style is not None:
+
+            if style not in PRESETS:
+                raise ValueError(
+                    f'Unknown style preset "{style}"'
+                )
+
+            self.style_dict.setdefault(
+                self.owner,
+                {
+                    "preset": None,
+                    "commands": []
+                }
+            )
+
+            self.style_dict[self.owner]["preset"] = style
+
+        return self
+
+    # .style.set_xxx(...)
+    def __getattr__(self, name):
+
+        def save(*args, **kwargs):
+
+            self.style_dict.setdefault(
+                self.owner,
+                {
+                    "preset": None,
+                    "commands": []
+                }
+            )
+
+            self.style_dict[self.owner]["commands"].append(
+                (name, args, kwargs)
+            )
+
+            return self
+
+        return save
+
+
+    # --------------------------------------------------
+    # TREE
+    # preset inherit
+    # custom command KHÔNG inherit
+    # --------------------------------------------------
+
+    def _tree(self, root):
+
+        def walk(obj, inherited_preset=None):
+
+            own = self.style_dict.get(obj)
+
+            preset = inherited_preset
+
+            if own is not None:
+                if own["preset"] is not None:
+                    preset = own["preset"]
+
+            node = {
+                "preset": preset,
+
+                # command chỉ thuộc object này
+                "commands":
+                    own["commands"]
+                    if own is not None
+                    else [],
+
+                "children": {}
+            }
+
+            # display -> axes
+            if hasattr(obj, "axes"):
+
+                for child in obj.axes:
+                    node["children"][child] = walk(
+                        child,
+                        preset
+                    )
+
+            # ax -> plot/scatter/slider
+            elif hasattr(obj, "obj"):
+
+                for group in obj.obj.values():
+
+                    for child in group:
+                        node["children"][child] = walk(
+                            child,
+                            preset
+                        )
+
+            return node
+
+        return {
+            root: walk(root)
+        }
+
+
+    # --------------------------------------------------
+    # PRESET
+    # --------------------------------------------------
+
+    def _apply_preset(self, obj, preset):
+
+        if preset is None:
+            return
+
+        config = PRESETS[preset].get(
+            type(obj).__name__
+        )
+
+        if config is None:
+            return
+
+
+        # =========================
+        # DISPLAY
+        # =========================
+
+        if type(obj).__name__ == "display":
+
+            obj.fig.set_facecolor(
+                config["facecolor"]
+            )
+
+            margin = config["margin"]
+
+            obj.fig.subplots_adjust(
+                left=margin,
+                right=1 - margin,
+                bottom=margin,
+                top=1 - margin,
+                wspace=config["wspace"],
+                hspace=config["hspace"],
+            )
+
+
+        # =========================
+        # AX
+        # =========================
+
+        elif type(obj).__name__ == "_ax":
+
+            ax = obj.build
+
+            ax.set_facecolor(
+                config["facecolor"]
+            )
+
+            # Graph axes are 1:1. Slider axes keep automatic aspect,
+            # otherwise set_aspect(1) would fight the GridSpec 100:1 ratio.
+            if not obj.obj["slider"]:
+                ax.set_aspect(
+                    config["aspect"],
+                    adjustable="datalim"
+                )
+
+            foreground = config["foreground"]
+
+            ax.grid()
+
+            ax.tick_params(
+                colors=foreground
+            )
+
+            ax.xaxis.label.set_color(
+                foreground
+            )
+
+            ax.yaxis.label.set_color(
+                foreground
+            )
+
+            ax.title.set_color(
+                foreground
+            )
+
+            for spine in ax.spines.values():
+                spine.set_color(
+                    foreground
+                )
+
+            if obj.obj["slider"]:
+                ax.set_axis_off()
+
+
+        # =========================
+        # PLOT
+        # =========================
+
+        elif type(obj).__name__ == "_plot":
+
+            if hasattr(obj, "build"):
+                obj.build.set_color(
+                    config["color"]
+                )
+
+
+        # =========================
+        # SCATTER
+        # =========================
+
+        elif type(obj).__name__ == "_scatter":
+
+            if hasattr(obj, "build"):
+                obj.build.set_color(
+                    config["color"]
+                )
+
+
+        # =========================
+        # SLIDER
+        # =========================
+
+        elif type(obj).__name__ == "_slider":
+
+            if not hasattr(obj, "build"):
+                return
+
+            slider = obj.build
+
+            obj.artist.set_facecolor(
+                config["facecolor"]
+            )
+
+            # track
+            if hasattr(slider, "track"):
+                slider.track.set_facecolor(
+                    config["track_color"]
+                )
+
+            # active part
+            if hasattr(slider, "poly"):
+                slider.poly.set_facecolor(
+                    config["active_color"]
+                )
+
+            # label
+            slider.label.set_color(
+                config["text_color"]
+            )
+
+            # current value text
+            slider.valtext.set_color(
+                config["text_color"]
+            )
+
+
+    # --------------------------------------------------
+    # CUSTOM MATPLOTLIB COMMAND
+    # --------------------------------------------------
+
+    def _apply_commands(self, obj, commands):
+
+        if not commands:
+            return
+
+        # mặc định command đánh vào build
+        target = getattr(
+            obj,
+            "build",
+            None
+        )
+
+        if target is None:
+            return
+
+        for name, args, kwargs in commands:
+
+            method = getattr(
+                target,
+                name
+            )
+
+            method(
+                *args,
+                **kwargs
+            )
+
+
+    # --------------------------------------------------
+    # BUILD STYLE TREE
+    # --------------------------------------------------
+
+    def _build(self, root):
+
+        tree = self._tree(root)
+
+        def walk(obj, node):
+
+            # preset trước
+            self._apply_preset(
+                obj,
+                node["preset"]
+            )
+
+            # custom sau -> override preset
+            self._apply_commands(
+                obj,
+                node["commands"]
+            )
+
+            # rồi mới xuống con
+            for child, child_node in node["children"].items():
+
+                walk(
+                    child,
+                    child_node
+                )
+
+        walk(
+            root,
+            tree[root]
+        )
+
+style_manager = _style()
+
+
+class _stylable:
+    @property
+    def style(self):
+        style_manager.owner = self
+        return style_manager
+
         
 
 
-class display:
+class display(_stylable):
     def __init__(self,span,step,neg=True,build_en=True):
         self.span = span
         self.step = step
@@ -100,7 +499,7 @@ class display:
 
         self.axes = []
 
-    class _ax:
+    class _ax(_stylable):
         def __init__(self,display,row,col):
             self.display = display
             self.row = row
@@ -165,7 +564,7 @@ class display:
             for scatter in self.obj["scatter"]:
                 scatter._render()
 
-        class _plot(_dynamic):
+        class _plot(_dynamic,_stylable):
             def __init__(self,ax,func=None,kind="line-graph",resolution=10,coordinate=None):
 
                 super().__init__()
@@ -211,6 +610,8 @@ class display:
                         (self.coordinate)
                     )
 
+                    self.build.set_linewidth(1)
+
                 else:
                     raise ValueError(
                         f"""plot kind "{self.kind}" is undefind. kind variable only has "separated", "line-graph", "grid"."""
@@ -253,7 +654,7 @@ class display:
             self.obj["plot"].append(plot)
             return plot
 
-        class _scatter(_dynamic):
+        class _scatter(_dynamic,_stylable):
             def __init__(self,ax,func=None,kind="pointer",resolution=10):
 
                 super().__init__()
@@ -294,6 +695,8 @@ class display:
                         self.coordinate[:,1]
                     )
 
+                    self.build.set_sizes(1)
+
                 else:
                     raise ValueError(
                         f"""scatter kind "{self.kind}" is undefind. kind variable only has "pointer", "line-space"."""
@@ -328,7 +731,7 @@ class display:
             self.obj["scatter"].append(scatter)
             return scatter
 
-        class _slider:
+        class _slider(_stylable):
             def __init__(self,ax,name,start,stop,init,step_res=1,axis=0): # 0 is horizontal 1 is vertical; step resolute is how many x, 1 is the least
                 self.ax = ax
                 self.name = name
@@ -347,19 +750,26 @@ class display:
             def _import(self,value):
                 self.update_list.append(value)
 
-            def _build(self,artist):
+            def _build(self, artist):
+                # GridSpec already allocated this Axes.
                 self.artist = artist
 
+                if self.axis not in (0, 1):
+                    raise ValueError(
+                        f"slider axis must be 0 or 1, got {self.axis}"
+                    )
+
                 self.build = Slider(
-                    
                     ax=self.artist,
                     label=self.name,
                     valmin=self.start,
                     valmax=self.stop,
                     valinit=self.init,
                     valstep=self.step,
-                    orientation="horizontal" if self.axis == 0 else "vertical"
+                    orientation=(
+                        "horizontal" if self.axis == 0 else "vertical"
                     )
+                )
 
                 for value in self.update_list:
                     self.build.on_changed(value._update)
@@ -382,30 +792,92 @@ class display:
         return ax
 
     def get_fig_gs(self):
-        # get max min gs
+
         row_max = max(
-            ax.row[1] if isinstance(ax.row, list)
-            else ax.row + 1
+            ax.row[1] if isinstance(ax.row, list) else ax.row + 1
             for ax in self.axes
         )
 
         col_max = max(
-            ax.col[1] if isinstance(ax.col, list)
-            else ax.col + 1
+            ax.col[1] if isinstance(ax.col, list) else ax.col + 1
             for ax in self.axes
         )
-        
+
+        height_ratios = [100.0] * row_max
+        width_ratios = [100.0] * col_max
+
+        for ax in self.axes:
+            sliders = ax.obj["slider"]
+
+            if not sliders:
+                continue
+
+            if ax.obj["plot"] or ax.obj["scatter"]:
+                raise ValueError(
+                    "An axis containing slider(s) must contain only slider(s)."
+                )
+
+            orientations = {slider.axis for slider in sliders}
+
+            if not orientations.issubset({0, 1}):
+                raise ValueError(
+                    f"slider axis must be 0 or 1, got {orientations}"
+                )
+
+            if len(orientations) != 1:
+                raise ValueError(
+                    "All sliders inside the same axis must use the same orientation."
+                )
+
+            orientation = next(iter(orientations))
+
+            rows = (
+                range(ax.row[0], ax.row[1])
+                if isinstance(ax.row, list)
+                else [ax.row]
+            )
+
+            cols = (
+                range(ax.col[0], ax.col[1])
+                if isinstance(ax.col, list)
+                else [ax.col]
+            )
+
+            # Horizontal slider: thin row.
+            if orientation == 0:
+                for row in rows:
+                    height_ratios[row] = 1.0
+
+            # Vertical slider: thin column.
+            else:
+                for col in cols:
+                    width_ratios[col] = 1.0
+
         self.gs = GridSpec(
             row_max,
             col_max,
-            figure=self.fig
+            figure=self.fig,
+            height_ratios=height_ratios,
+            width_ratios=width_ratios,
+            wspace=0.12,
+            hspace=0.12,
         )
 
         return self.fig, self.gs
         
     def build(self):
+
         if self.build_en == True:
+
             self.fig = plt.figure()
+
             fig_gs = self.get_fig_gs()
+
             for ax in self.axes:
                 ax._build(fig_gs)
+
+            # tất cả Matplotlib object đã tồn tại
+            # giờ mới style
+            style_manager._build(self)
+
+            return self.fig
