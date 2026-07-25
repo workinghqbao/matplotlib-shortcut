@@ -329,7 +329,7 @@ class display:
             return scatter
 
         class _slider:
-            def __init__(self,ax,name,start,stop,init,step_res=1,is_int=False,axis=0): # 0 is horizontal 1 is vertical; step resolute is how many x, 1 is the least
+            def __init__(self,ax,name,start,stop,init,step_res=1,axis=0): # 0 is horizontal 1 is vertical; step resolute is how many x, 1 is the least
                 self.ax = ax
                 self.name = name
                 self.start = start
@@ -340,7 +340,6 @@ class display:
                     raise ValueError(f"step_res type: {type(step_res)} is not int")
                 self.step = step_res*self.ax.display.step
                 self.init = init
-                self.is_int = is_int
                 self.axis = axis
 
                 self.update_list=[]
@@ -371,8 +370,8 @@ class display:
                     return self.build.val
                 return self.init
 
-        def slider(self,name,start,stop,init,step_res=1,is_int=False,axis=0):
-            slider = self._slider(self,name,start,stop,init,step_res,is_int,axis)
+        def slider(self,name,start,stop,init,step_res=1,axis=0):
+            slider = self._slider(self,name,start,stop,init,step_res,axis)
             self.obj["slider"].append(slider)
             return slider
 
