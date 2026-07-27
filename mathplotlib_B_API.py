@@ -39,8 +39,6 @@ class _dynamic:
         else:
             raise ValueError(f"{len(args)} > 2")
 
-
-
     def _cal(self,_=None):
         self.y = self.func(**self._get_value)
 
@@ -56,19 +54,32 @@ class _dynamic:
         }
 
 class _transform:
-    def __init__(self, ax, func, control, axis):
+    def __init__(self, ax, func, control, axis, ref_axis=None):
         self.ax = ax
         self.func = func
         self.control = control
         self.axis = axis
+        self.ref_axis = ref_axis
 
         self.control._import(self)
 
     def apply(self, coor):
         coor = coor.copy()
 
+        # coordinate đang bị bóp
         old = coor[..., self.axis]
-        new = self.func(old)
+
+        # transform bình thường:
+        # X -> f(X)
+        # hoặc Y -> f(Y)
+        if self.ref_axis is None:
+            new = self.func(old)
+
+        # cross-axis transform:
+        # ví dụ Y -> func(Y, X)
+        else:
+            ref = coor[..., self.ref_axis]
+            new = self.func(old, ref)
 
         ratio = self.control.val
 
@@ -81,14 +92,15 @@ class _transform:
 
     def _update(self, _=None):
         self.ax._update_transform()
+        self.ax._update_transform()
 
 PRESETS = {
     "dark": {
         "display": {
             "facecolor": "#1e1e1e",
-            "margin": 0.03,
-            "wspace": 0.12,
-            "hspace": 0.12,
+            "margin": 0.06,
+            "wspace": 0.25,
+            "hspace": 0.4,
         },
 
         "_ax": {
@@ -112,16 +124,16 @@ PRESETS = {
             "text_color": "#d8d8d8",
 
             # 1/100 của chiều NGẮN GridSpec cell
-            "ratio": 0.01,
+            "ratio": 0.05,
         },
     },
 
     "light": {
         "display": {
             "facecolor": "white",
-            "margin": 0.03,
-            "wspace": 0.12,
-            "hspace": 0.12,
+            "margin": 0.06,
+            "wspace": 0.25,
+            "hspace": 0.4,
         },
 
         "_ax": {
@@ -143,7 +155,7 @@ PRESETS = {
             "track_color": "#dddddd",
             "active_color": "#555555",
             "text_color": "#222222",
-            "ratio": 0.01,
+            "ratio": 0.05,
         },
     }
 }
@@ -537,25 +549,29 @@ class display(_stylable):
 
             return self.build
 
-        def transform(self, func, control, axis):
+        def transform(
+            self,
+            func,
+            control,
+            axis,
+            ref_axis=None):
             transform = _transform(
                 self,
                 func,
                 control,
-                axis
+                axis,
+                ref_axis
             )
 
             self.transforms.append(transform)
 
             return transform
 
-
         def _apply_transform(self, coor):
             for transform in self.transforms:
                 coor = transform.apply(coor)
 
             return coor
-
 
         def _update_transform(self):
             for plot in self.obj["plot"]:
@@ -640,8 +656,6 @@ class display(_stylable):
                 elif self.kind in ("grid", "separated"):
                     self.build.set_segments(coor)
 
-
-
             def _render(self):
                 coor = self.ax._apply_transform(
                     self.coordinate
@@ -673,14 +687,16 @@ class display(_stylable):
 
                     self._cal()
 
+                    x = self._get_value["x"]
+
                     self.coordinate = np.column_stack((
-                        self.ax.display.points,
-                        self.y
+                        np.atleast_1d(x),
+                        np.atleast_1d(self.y)
                     ))
 
                     self.build = self.artist.scatter(
-                        self.ax.display.points,
-                        self.y
+                        self.coordinate[:, 0],
+                        self.coordinate[:, 1]
                     )
 
                 elif self.kind == "space":
@@ -706,9 +722,11 @@ class display(_stylable):
                 if self.kind == "pointer":
                     self._cal()
 
+                    x = self._get_value["x"]
+
                     self.coordinate = np.column_stack((
-                        self.ax.display.points,
-                        self.y
+                        np.atleast_1d(x),
+                        np.atleast_1d(self.y)
                     ))
 
                     self._render()
