@@ -775,8 +775,42 @@ class display(_stylable):
             `"line-graph"`, `"grid"`, and `"separated"`.
             """
 
-            def __init__(self, ax, func=None, kind="line-graph", resolution=10, coordinate=None):
+            def __init__(
+                self,
+                ax,
+                func=None,
+                kind="line-graph",
+                resolution=10,
+                coordinate=None,
+                points=None,
+            ):
+                """Initialize a Plot and its sampling coordinates.
 
+                Parameters
+                ----------
+                ax : _ax
+                    Parent Axes wrapper.
+                func : callable or None, default=None
+                    Function evaluated for a line graph. Inputs are supplied
+                    by calling `.update()` on the returned Plot.
+                kind : {"line-graph", "grid", "separated"}, default="line-graph"
+                    Plot type to build.
+                resolution : int, default=10
+                    Sampling factor used by Grid.
+                coordinate : array-like or None, default=None
+                    Explicit line segments used by Separated.
+                points : array-like or None, default=None
+                    X-coordinate samples used only by this line graph.
+                    If omitted, this Plot uses the parent Display's points.
+                    Pass the same array to `.update("x", points)` when the
+                    function expects an input named x.
+
+                Notes
+                -----
+                The sampling array is independent for each Plot. Changing
+                this Plot's points does not modify display.points or the
+                sampling arrays of other Plot objects.
+                """
                 super().__init__()
 
                 self.ax = ax
@@ -786,6 +820,9 @@ class display(_stylable):
 
                 self.coordinate = coordinate
                 self.resolution = resolution
+                self.points = np.asarray(
+                    ax.display.points if points is None else points
+                )
 
             def _build(self,artist):
 
@@ -797,8 +834,7 @@ class display(_stylable):
                 elif self.kind == "line-graph":
                     self._cal()
                     self.coordinate = np.column_stack(
-                        (self.ax.display.points,
-                        self.y)
+                        (self.points, self.y)
                     )
                     self.build = LineCollection(segments=[self.coordinate])
 
@@ -834,7 +870,7 @@ class display(_stylable):
                     self._cal()
 
                     self.coordinate = np.column_stack((
-                        self.ax.display.points,
+                        self.points,
                         self.y
                     ))
 
@@ -857,7 +893,14 @@ class display(_stylable):
 
                 self._set_coor(coor)
         
-        def plot(self, func=None, kind="line-graph", resolution=10, coordinate=None):
+        def plot(
+            self,
+            func=None,
+            kind="line-graph",
+            resolution=10,
+            coordinate=None,
+            points=None,
+        ):
             """Create a Plot object inside this Axes.
 
             Parameters
@@ -865,8 +908,9 @@ class display(_stylable):
             func : callable or None, default=None
                 Function used by `kind="line-graph"`. Its keyword parameters
                 must be registered with the returned object's `.update()`.
-                For a line graph, X is always `display.points` and the
-                function result supplies Y.
+                For a line graph, X is the Plot's own `points` array.
+                The function result supplies Y. If `points` is omitted,
+                it defaults to `display.points`.
             kind : {"line-graph", "grid", "separated"}, default="line-graph"
                 `"line-graph"` evaluates `func` and draws a continuous
                 LineCollection; `"grid"` draws horizontal and vertical
@@ -878,6 +922,10 @@ class display(_stylable):
             coordinate : array-like or None, default=None
                 Line segments for `kind="separated"`, formatted as a
                 sequence of segments, each containing coordinate pairs.
+            points : array-like or None, default=None
+                Independent X-coordinate samples for this line graph.
+                Defaults to `display.points`. The function's X input is
+                still registered explicitly with `.update("x", plot.points)`.
 
             Returns
             -------
@@ -888,15 +936,29 @@ class display(_stylable):
             Examples
             --------
             curve = ax.plot(lambda x, a: a * np.sin(x))
-            curve.update("x", d.points)
+            curve.update("x", curve.points)
             curve.update("a", amplitude_slider)
+
+            # Different sampling densities in the same Display:
+            dense = ax.plot(
+                lambda x: np.sin(x),
+                points=d.points,          # e.g. 400 samples
+            )
+            coarse = ax.plot(
+                lambda x: np.cos(x),
+                points=d.points[::4],     # e.g. 100 samples
+            )
+            dense.update("x", dense.points)
+            coarse.update("x", coarse.points)
 
             grid = ax.plot(kind="grid", resolution=10)
 
             segments = [[[0, 0], [1, 1]], [[1, 0], [0, 1]]]
             lines = ax.plot(kind="separated", coordinate=segments)
             """
-            plot = self._plot(self, func, kind, resolution, coordinate)
+            plot = self._plot(
+                self, func, kind, resolution, coordinate, points
+            )
             self.obj["plot"].append(plot)
             return plot
 
