@@ -112,7 +112,7 @@ Use this order:
 1. Create the display with display(span, step, neg=True, build_en=True).
 2. Create every Axes with d.ax(row, col).
 3. Add Plot, Scatter, and Slider objects to their Axes.
-4. Create reactive Arrays with d.array(func), then register their inputs.
+4. Create reactive Arrays with d.array(func=None), then configure a built-in operation or register custom function inputs.
 5. Register Plot/Scatter input values with .update(...).
 6. Register coordinate transformations with ax.transform(...), if needed.
 7. Configure preset and custom styles.
