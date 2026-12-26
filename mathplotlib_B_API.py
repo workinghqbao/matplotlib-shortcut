@@ -8,79 +8,91 @@ from rich import print
 import copy
 
 class _dynamic:
-    """Internal data-link system shared by Plot and Scatter objects.
-
-    Use the public `.update()` method on a Plot or Scatter to provide named
-    inputs to its function. Slider values are registered as callbacks so
-    linked objects can recalculate when the Slider moves.
-    """
+    """Shared named-input and dependency system for reactive objects."""
 
     def __init__(self):
         self.link_dict = {}
 
+    @staticmethod
+    def _linked_sources(mapping):
+        """Return unique reactive sources referenced by a link mapping."""
+        sources = []
+        for obj in mapping.values():
+            if callable(getattr(obj, "_import", None)):
+                if not any(obj is source for source in sources):
+                    sources.append(obj)
+        return sources
+
+    def _sync_sources(self, previous_sources):
+        """Keep subscriptions aligned with the current link mapping."""
+        current_sources = self._linked_sources(self.link_dict)
+
+        for source in previous_sources:
+            if not any(source is current for current in current_sources):
+                unimport = getattr(source, "_unimport", None)
+                if callable(unimport):
+                    unimport(self)
+
+        for source in current_sources:
+            if not any(source is previous for previous in previous_sources):
+                source._import(self)
+
     def update(self, *args):
-        """Register one or more named inputs for a Plot or Scatter function.
+        """Register or replace named inputs for this object's function.
 
         Supported forms
         ---------------
         update(name, value)
-            Register one input. The name must match a parameter in the
-            object's `func`.
+            Register or replace one input. The name must match a parameter
+            in the object's function.
 
         update(mapping)
-            Register several inputs at once using a dictionary.
+            Register or replace several inputs at once.
 
         Values are resolved in this order:
         1. Use `.points` when the supplied object has that attribute.
         2. Otherwise use `.val` when the object has that attribute.
         3. Otherwise pass the supplied value itself.
 
-        A Slider-like object with `.val` is also registered as a callback,
-        allowing the linked Plot or Pointer Scatter to update when it moves.
-
-        Notes
-        -----
-        The two-argument form does not replace a name that is already linked.
-        The dictionary form uses `dict.update()` and can replace existing
-        values. Register all required function inputs before `display.build()`.
+        Reactive sources such as Sliders and Array objects automatically
+        register this object as a dependent. Replacing a link also updates
+        the subscription.
 
         Examples
         --------
         curve.update("x", d.points)
         curve.update("amplitude", amplitude_slider)
-
-        curve.update({
-            "x": d.points,
-            "amplitude": amplitude_slider,
-        })
+        curve.update({"x": d.points, "amplitude": amplitude_slider})
         """
+        previous_sources = self._linked_sources(self.link_dict)
+
         if len(args) == 2:
             name, obj = args
-
-            if not isinstance(name,str):
-                raise ValueError(f"value {name} is not str, type of name is {type(name)}")
-
-            if name not in self.link_dict:
-                self.link_dict[name] = obj
-                if hasattr(obj,"val"):
-                    obj._import(self)
+            if not isinstance(name, str):
+                raise ValueError(
+                    f"value {name} is not str, type of name is {type(name)}"
+                )
+            self.link_dict[name] = obj
 
         elif len(args) == 1:
-            self.data = args[0]
-
-            if not isinstance(self.data,dict):
-                raise ValueError(f"data is not dict, type of data is {type(self.data)}")
-
-            self.link_dict.update(self.data)
-
-            for name in self.data:
-                if hasattr(self.data[name],"val"):
-                    self.data[name]._import(self)
+            data = args[0]
+            if not isinstance(data, dict):
+                raise ValueError(
+                    f"data is not dict, type of data is {type(data)}"
+                )
+            if not all(isinstance(name, str) for name in data):
+                raise ValueError("All input names must be strings.")
+            self.link_dict.update(data)
 
         else:
-            raise ValueError(f"{len(args)} > 2")
+            raise ValueError(
+                f"update() accepts 1 or 2 arguments, got {len(args)}."
+            )
 
-    def _cal(self,_=None):
+        self._sync_sources(previous_sources)
+        return self
+
+    def _cal(self, _=None):
         self.y = self.func(**self._get_value)
 
     @property
@@ -90,9 +102,9 @@ class _dynamic:
                 obj.points if hasattr(obj, "points")
                 else obj.val if hasattr(obj, "val")
                 else obj
-
             for name, obj in self.link_dict.items()
         }
+
 
 class _transform:
     """Internal slider-controlled coordinate transformation.
@@ -151,7 +163,6 @@ class _transform:
         return coor
 
     def _update(self, _=None):
-        self.ax._update_transform()
         self.ax._update_transform()
 
 PRESETS = {
@@ -229,9 +240,9 @@ class _style:
     Presets inherit from display to Axes to child objects; custom calls do not.
     """
 
-    def __init__(self):
-        self.style_dict = {}
-        self.owner = None
+    def __init__(self, owner=None, style_dict=None):
+        self.style_dict = {} if style_dict is None else style_dict
+        self.owner = owner
 
     # .style("dark")
     def __call__(self, style=None):
@@ -586,15 +597,13 @@ class _stylable:
 
     @property
     def style(self):
-        """Return the style proxy bound to this object.
+        """Return a style proxy bound specifically to this object.
 
-        Use `obj.style("dark")` or `obj.style("light")` for a preset.
-        Use `obj.style.set_<matplotlib_method>(...)` to defer a Matplotlib
-        method call until the display is built. Custom commands are local to
-        this object and override its preset settings.
+        Preset and custom style commands are stored in the shared style tree,
+        while each proxy retains its own owner. This avoids owner mix-ups
+        when style proxies are stored or used across multiple objects.
         """
-        style_manager.owner = self
-        return style_manager
+        return _style(owner=self, style_dict=style_manager.style_dict)
 
         
 
@@ -648,6 +657,80 @@ class display(_stylable):
         )
 
         self.axes = []
+        self.arrays = []
+
+    class _array(_dynamic):
+        """Reactive NumPy array generated from named Dynamic inputs.
+
+        Instances are created with `display.array(func)`. Link function
+        parameters with `.update()`; Slider or Array changes automatically
+        recalculate this object's `.points` ndarray and notify dependents.
+        """
+
+        def __init__(self, display, func):
+            super().__init__()
+            if not callable(func):
+                raise TypeError("func must be callable.")
+
+            self.display = display
+            self.func = func
+            self.points = None
+            self.update_list = []
+
+        def _import(self, value):
+            """Register a dependent object once."""
+            if not any(value is current for current in self.update_list):
+                self.update_list.append(value)
+
+        def _unimport(self, value):
+            """Remove a dependent object when its last link is replaced."""
+            self.update_list = [
+                current for current in self.update_list
+                if current is not value
+            ]
+
+        def _calculate(self):
+            try:
+                result = self.func(**self._get_value)
+            except TypeError as exc:
+                raise TypeError(
+                    "Could not evaluate Array func. Check that every "
+                    "function parameter has a matching .update() input."
+                ) from exc
+
+            self.points = np.asarray(result)
+            return self.points
+
+        def _build(self, visiting=None, built=None):
+            """Evaluate dependencies before this Array's initial value."""
+            if visiting is None:
+                visiting = set()
+            if built is None:
+                built = set()
+
+            if self in built:
+                return
+            if self in visiting:
+                raise ValueError(
+                    "Circular dependency detected between Array objects."
+                )
+
+            visiting.add(self)
+
+            for source in self.link_dict.values():
+                if isinstance(source, display._array):
+                    source._build(visiting, built)
+
+            self._calculate()
+            visiting.remove(self)
+            built.add(self)
+
+        def _update(self, _=None):
+            """Recalculate this Array and notify all dependent objects."""
+            self._calculate()
+
+            for value in tuple(self.update_list):
+                value._update()
 
     class _ax(_stylable):
         """One plotting area positioned within the parent display's GridSpec.
@@ -820,9 +903,52 @@ class display(_stylable):
 
                 self.coordinate = coordinate
                 self.resolution = resolution
-                self.points = np.asarray(
-                    ax.display.points if points is None else points
-                )
+
+                if isinstance(points, display._array):
+                    # A reactive Array supplies the function's x input and
+                    # the X coordinates used to render this Line Graph.
+                    self.points = np.asarray(ax.display.points)
+                    self.update("x", points)
+                else:
+                    self.points = np.asarray(
+                        ax.display.points if points is None else points
+                    )
+
+            def _get_x_points(self):
+                """Resolve the current X samples, including a linked Array."""
+                if "x" in self.link_dict:
+                    x_points = np.asarray(self._get_value["x"])
+                    if x_points.ndim != 1:
+                        raise ValueError(
+                            "Line-graph X samples must be a one-dimensional array."
+                        )
+                    self.points = x_points
+                    return x_points
+
+                return self.points
+
+            def _calculate_coordinate(self):
+                """Recalculate Y and pair it with the current X samples."""
+                self._cal()
+
+                x_points = np.asarray(self._get_x_points())
+                y_points = np.asarray(self.y)
+
+                if x_points.ndim != 1:
+                    raise ValueError(
+                        "Line-graph X samples must be a one-dimensional array."
+                    )
+                if y_points.ndim != 1:
+                    raise ValueError(
+                        "Line-graph func must return a one-dimensional Y array."
+                    )
+                if len(x_points) != len(y_points):
+                    raise ValueError(
+                        "Line-graph X and Y arrays must have the same length; "
+                        f"got {len(x_points)} and {len(y_points)}."
+                    )
+
+                return np.column_stack((x_points, y_points))
 
             def _build(self,artist):
 
@@ -832,10 +958,7 @@ class display(_stylable):
                     self.build = LineCollection(segments=self.coordinate)
 
                 elif self.kind == "line-graph":
-                    self._cal()
-                    self.coordinate = np.column_stack(
-                        (self.points, self.y)
-                    )
+                    self.coordinate = self._calculate_coordinate()
                     self.build = LineCollection(segments=[self.coordinate])
 
 
@@ -910,7 +1033,7 @@ class display(_stylable):
 
                 # Keep the function's X input synchronized with the rendered X.
                 if "x" in self.link_dict:
-                    self.link_dict["x"] = self.points
+                    self.update("x", self.points)
 
                 # Before build(), _build() will calculate and render using
                 # the latest points. After build(), update immediately.
@@ -921,14 +1044,10 @@ class display(_stylable):
 
             def _update(self, _=None):
                 if self.kind == "line-graph":
-                    self._cal()
+                    self.coordinate = self._calculate_coordinate()
 
-                    self.coordinate = np.column_stack((
-                        self.points,
-                        self.y
-                    ))
-
-                    self._render()
+                    if hasattr(self, "build"):
+                        self._render()
                 
             def _get_coor(self):
                 return self.coordinate
@@ -1160,8 +1279,16 @@ class display(_stylable):
                 self.callbacks = []
 
             def _import(self, value):
-                """Register an internal Dynamic object for Slider updates."""
-                self.update_list.append(value)
+                """Register a dependent object once."""
+                if not any(value is current for current in self.update_list):
+                    self.update_list.append(value)
+
+            def _unimport(self, value):
+                """Remove a dependent object when its last link is replaced."""
+                self.update_list = [
+                    current for current in self.update_list
+                    if current is not value
+                ]
 
             def on_changed(self, callback):
                 """Register a callback to run whenever this Slider changes.
@@ -1280,6 +1407,38 @@ class display(_stylable):
             self.obj["slider"].append(slider)
             return slider
 
+
+    def array(self, func):
+        """Create a reactive NumPy Array from a function.
+
+        Parameters
+        ----------
+        func : callable
+            Function evaluated with named inputs registered through
+            the returned object's .update() method.
+
+        Returns
+        -------
+        _array
+            Reactive object whose .points property contains a NumPy ndarray.
+
+        Examples
+        --------
+        samples = d.array(func=sample_range)
+        samples.update({"value": limit_slider, "divide": divide_slider})
+
+        curve = ax.plot(func=lambda x: np.sin(x), points=samples)
+        """
+        array = self._array(self, func)
+        self.arrays.append(array)
+        return array
+
+    def _build_arrays(self):
+        """Build all Arrays in dependency order before Plot/Scatter objects."""
+        visiting = set()
+        built = set()
+        for array in self.arrays:
+            array._build(visiting, built)
 
     def ax(self, row, col):
         """Create an Axes region inside this display's GridSpec.
@@ -1412,6 +1571,7 @@ class display(_stylable):
         """
         if self.build_en == True:
 
+            self._build_arrays()
             self.fig = plt.figure()
 
             fig_gs = self.get_fig_gs()
