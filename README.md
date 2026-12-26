@@ -177,45 +177,26 @@ The GridSpec manager changes the dimensions of whole rows/columns to make room f
 Create a reactive Array with:
 
 ~~~
-samples = d.array(func=sample_range)
-samples.update({
-    "value": limit_slider,
-    "delta": sample_delta,
-})
+samples = d.array()
+samples.sample_range(
+    value=limit_slider,
+    delta=spacing_slider,
+)
 ~~~
 
-The function is called with keyword arguments whose names match the keys
-registered through .update(). Its result is converted with numpy.asarray and
-exposed as `samples.points`. The Array object itself can be passed to another
-Dynamic object; the resolver reads its `.points` value.
+The Array stores its result as a NumPy ndarray in `samples.points`. The
+`.sample_range()` method is a built-in Array operation: it samples the
+Display's coordinate array from its lower bound up to `value`, using the
+requested distance `delta` between adjacent samples. Both arguments may be
+ordinary values or reactive Sliders.
 
 ### Example: Slider-controlled sampling
 
 ~~~python
-def sample_range(value, delta):
-    lower_bound = -d.span if d.neg else 0
-    tolerance = abs(d.step) * 1e-9
-
-    if not np.isfinite(delta) or delta <= 0:
-        raise ValueError("delta must be a positive finite number.")
-
-    stride = max(
-        1,
-        int(np.floor(delta / abs(d.step) + 0.5))
-    )
-
-    mask = (
-        (d.points >= lower_bound - tolerance)
-        & (d.points <= value + tolerance)
-    )
-
-    return d.points[mask][::stride]
-
-samples = d.array(func=sample_range)
-samples.update({
-    "value": limit_slider,
-    "delta": sample_delta,
-})
+samples = d.array().sample_range(
+    value=limit_slider,
+    delta=spacing_slider,
+)
 
 curve = ax_graph.plot(
     func=lambda x, a: a * np.cos(x),
@@ -224,8 +205,7 @@ curve = ax_graph.plot(
 curve.update("a", amplitude_slider)
 ~~~
 
-Here, `delta` is the requested distance between adjacent samples. The
-function converts it to an integer stride using:
+The requested spacing is converted to the nearest integer stride:
 
 ~~~
 stride = max(1, nearest_integer(delta / abs(d.step)))
@@ -236,7 +216,7 @@ come from `d.points`. A requested spacing that is not an exact multiple of
 `d.step` is rounded to the nearest available spacing. For example, with
 `d.step = 0.05`, a requested `delta = 0.93` produces a stride of 19 and
 an actual spacing of 0.95. Values smaller than `abs(d.step)` use a stride
-of 1.
+of 1. The method rejects non-positive or non-finite delta values.
 
 When `d.build()` runs, Arrays are evaluated before Plot and Scatter objects.
 If one Array depends on another Array, the dependency is evaluated first.
@@ -249,10 +229,17 @@ After build, changing a linked Slider recalculates the Array, replaces its
 coordinates, so its X and Y data are recalculated together even when the
 number of samples changes.
 
-You can also link an Array explicitly:
+### Custom Array functions
 
-~~~python
-curve.update("x", samples)
+For operations that are not built into the API, pass a function to
+`d.array(func=...)` and register its named inputs with `.update()`:
+
+~~~
+samples = d.array(func=custom_function)
+samples.update({
+    "value": limit_slider,
+    "scale": scale_slider,
+})
 ~~~
 
 Use `samples.points` when you need the current raw NumPy array. Before the
