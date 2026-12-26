@@ -87,8 +87,9 @@ amplitude = ax_control.slider(
 curve = ax_graph.plot(
     func=lambda x, a: a * np.sin(x),
     kind="line-graph",
+    points=d.points,
 )
-curve.update("x", d.points)
+curve.update("x", curve.points)
 curve.update("a", amplitude)
 
 d.style("dark")
@@ -174,25 +175,49 @@ The GridSpec manager changes the dimensions of whole rows/columns to make room f
 Method:
 
 ~~~python
-ax.plot(func=None, kind="line-graph", resolution=10, coordinate=None)
+ax.plot(func=None, kind="line-graph", resolution=10, coordinate=None, points=None)
 ~~~
 
 The implementation supports exactly three Plot kinds.
 
 ### Line graph
 
-A line graph pairs d.points with the Y values returned by func. Every function argument must be supplied through update().
+A line graph pairs the Plot's own `points` array with the Y values returned by `func`. If `points` is omitted, it defaults to `d.points`. Every function argument must be supplied through `.update()`. This lets several line graphs in one Display use different sampling densities.
 
 ~~~python
 curve = ax.plot(
     func=lambda x, scale: scale * np.sin(x),
     kind="line-graph",
+    points=d.points,          # This Plot uses the Display's full sampling.
 )
-curve.update("x", d.points)
+curve.update("x", curve.points)
 curve.update("scale", 2.0)
 ~~~
 
-Use vectorized NumPy functions: when x is an array, func should return a compatible array of Y values.
+Use vectorized NumPy functions: when x is an array, `func` should return a compatible array of Y values. The X input passed to `update("x", ...)` must have the same length as the Plot's `points` array.
+
+### Independent sampling per Plot
+
+Each line-graph Plot can use its own sampling array without changing the parent Display or other Plots:
+
+~~~python
+points_400 = d.points
+points_100 = d.points[::4]
+
+fine_curve = ax.plot(
+    func=lambda x: np.sin(x),
+    points=points_400,
+)
+coarse_curve = ax.plot(
+    func=lambda x: np.cos(x),
+    points=points_100,
+)
+
+fine_curve.update("x", fine_curve.points)
+coarse_curve.update("x", coarse_curve.points)
+~~~
+
+Both curves share the same Display and Axes, but use different numbers of samples. When a linked Slider changes, each line graph recalculates using its own X samples. The Plot's `points` property is the sampling array used to form its rendered X coordinates.
 
 ### Grid
 
