@@ -51,29 +51,13 @@ sample_delta = ax_sample_delta.slider(
 
 
 # ==========================================
-# 3. SAMPLING FUNCTION
+# 3. REACTIVE ARRAY
 # ==========================================
 
-def sample_range(value, delta):
-    """Return samples with an approximately specified spacing."""
-
-    lower_bound = -d.span if d.neg else 0
-    tolerance = abs(d.step) * 1e-9
-
-    if not np.isfinite(delta) or delta <= 0:
-        raise ValueError("delta must be a positive finite number.")
-
-    stride = max(
-        1,
-        int(np.floor(delta / abs(d.step) + 0.5))
-    )
-
-    mask = (
-        (d.points >= lower_bound - tolerance) &
-        (d.points <= value + tolerance)
-    )
-
-    return d.points[mask][::stride]
+points1 = d.array().sample_range(
+    value=t_limit,
+    delta=sample_delta,
+)
 
 
 # ==========================================
@@ -85,19 +69,7 @@ func2 = lambda x, a, f: a * np.cos(x + f)
 
 
 # ==========================================
-# 5. REACTIVE ARRAY
-# ==========================================
-
-points1 = d.array(func=sample_range)
-
-points1.update({
-    "value": t_limit,
-    "delta": sample_delta,
-})
-
-
-# ==========================================
-# 6. CURVE 1: FULL SAMPLING
+# 5. CURVE 1: FULL SAMPLING
 # ==========================================
 
 curve1 = ax_graph.plot(
@@ -116,7 +88,7 @@ curve1.style.set_linewidth(2)
 
 
 # ==========================================
-# 7. CURVE 2: REACTIVE ARRAY SAMPLING
+# 6. CURVE 2: REACTIVE ARRAY SAMPLING
 # ==========================================
 
 curve2 = ax_graph.plot(
@@ -134,7 +106,7 @@ curve2.style.set_linewidth(2)
 
 
 # ==========================================
-# 8. STYLE
+# 7. STYLE
 # ==========================================
 
 d.style("dark")
@@ -145,7 +117,7 @@ ax_graph.style.set_ylabel("Y")
 
 
 # ==========================================
-# 9. BUILD
+# 8. BUILD
 # ==========================================
 
 fig = d.build()
