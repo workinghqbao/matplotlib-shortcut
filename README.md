@@ -700,3 +700,9 @@ These are current implementation constraints, not general Matplotlib restriction
 - [Legacy instructions](Instruction.md)
 - [Example directory](examples/)
 - [Dynamic sampling with delta](examples/dynamic_sampling.py)
+
+Run the example from the repository root:
+
+~~~bash
+python -m examples.dynamic_sampling
+~~~
