@@ -257,7 +257,7 @@ class _style:
         Returns
         -------
         _style
-            The shared style proxy.
+            The style proxy bound to this object.
 
         Examples
         --------
@@ -688,6 +688,47 @@ class display(_stylable):
                 current for current in self.update_list
                 if current is not value
             ]
+
+        def _depends_on(self, target, visited=None):
+            """Return True when this Array depends directly or indirectly on target."""
+            if self is target:
+                return True
+            if visited is None:
+                visited = set()
+            if self in visited:
+                return False
+            visited.add(self)
+
+            for source in self.link_dict.values():
+                if (
+                    isinstance(source, display._array)
+                    and source._depends_on(target, visited)
+                ):
+                    return True
+            return False
+
+        def update(self, *args):
+            """Register inputs while rejecting circular Array dependencies."""
+            if len(args) == 2:
+                proposed = dict(self.link_dict)
+                proposed[args[0]] = args[1]
+            elif len(args) == 1 and isinstance(args[0], dict):
+                proposed = dict(self.link_dict)
+                proposed.update(args[0])
+            else:
+                # Let the shared Dynamic implementation report argument errors.
+                return super().update(*args)
+
+            for source in proposed.values():
+                if (
+                    isinstance(source, display._array)
+                    and source._depends_on(self)
+                ):
+                    raise ValueError(
+                        "Circular dependency detected between Array objects."
+                    )
+
+            return super().update(*args)
 
         def _calculate(self):
             # Preserve the original exception if the user's function itself
