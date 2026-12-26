@@ -29,7 +29,8 @@ A small object-oriented wrapper around Matplotlib for building multi-Axes mathem
 | Plot object (created by ax.plot) | Draws a line graph, coordinate grid, or supplied line segments. |
 | Scatter object (created by ax.scatter) | Draws a dynamic pointer or static 2D point grid. |
 | Slider object (created by ax.slider) | Wraps a Matplotlib Slider and notifies linked objects when its value changes. |
-| Dynamic system | Supplies named values to Plot and Scatter functions. |
+| Array object (created by d.array) | Generates a reactive NumPy ndarray from named inputs and notifies dependent objects. |
+| Dynamic system | Supplies named values to Array, Plot, and Scatter functions. |
 | Transform system | Applies slider-controlled coordinate changes to Plot and Scatter objects in an Axes. |
 | Style system | Applies dark/light presets and object-specific Matplotlib methods. |
 
@@ -111,11 +112,12 @@ Use this order:
 1. Create the display with display(span, step, neg=True, build_en=True).
 2. Create every Axes with d.ax(row, col).
 3. Add Plot, Scatter, and Slider objects to their Axes.
-4. Register Plot/Scatter input values with .update(...).
-5. Register coordinate transformations with ax.transform(...), if needed.
-6. Configure preset and custom styles.
-7. Call d.build() once.
-8. Display with plt.show() or save the returned Figure with fig.savefig(...).
+4. Create reactive Arrays with d.array(func), then register their inputs.
+5. Register Plot/Scatter input values with .update(...).
+6. Register coordinate transformations with ax.transform(...), if needed.
+7. Configure preset and custom styles.
+8. Call d.build() once.
+9. Display with plt.show() or save the returned Figure with fig.savefig(...).
 
 Create the objects and register their links before build(). Slider callbacks are connected during the build process. The display must contain at least one Axes before build() is called.
 
@@ -169,6 +171,68 @@ The GridSpec manager changes the dimensions of whole rows/columns to make room f
 - An Axes containing Slider(s) cannot also contain Plot or Scatter objects.
 - All Sliders in the same Axes must use the same orientation.
 - Avoid placing a graph in another Axes that shares a row/column made thin for a Slider.
+
+## Array
+
+Create a reactive Array with:
+
+~~~
+samples = d.array(func=sample_range)
+samples.update({
+    "value": limit_slider,
+    "divide": divide_slider,
+})
+~~~
+
+The function is called with keyword arguments whose names match the keys
+registered through .update(). Its result is converted with numpy.asarray and
+exposed as `samples.points`. The Array object itself can be passed to another
+Dynamic object; the resolver reads its `.points` value.
+
+### Example: Slider-controlled sampling
+
+~~~python
+def sample_range(value, divide):
+    lower_bound = -d.span if d.neg else 0
+    tolerance = abs(d.step) * 1e-9
+    mask = (
+        (d.points >= lower_bound - tolerance)
+        & (d.points <= value + tolerance)
+    )
+    stride = max(1, int(round(divide)))
+    return d.points[mask][::stride]
+
+samples = d.array(func=sample_range)
+samples.update({
+    "value": limit_slider,
+    "divide": divide_slider,
+})
+
+curve = ax_graph.plot(
+    func=lambda x, a: a * np.cos(x),
+    points=samples,
+)
+curve.update("a", amplitude_slider)
+~~~
+
+When `d.build()` runs, Arrays are evaluated before Plot and Scatter objects.
+If one Array depends on another Array, the dependency is evaluated first.
+Circular Array dependencies raise a ValueError.
+
+After build, changing a linked Slider recalculates the Array, replaces its
+`.points` ndarray, and notifies its dependents. A line graph created with
+`points=samples` uses the Array both as its X input and its rendered X
+coordinates, so its X and Y data are recalculated together even when the
+number of samples changes.
+
+You can also link an Array explicitly:
+
+~~~python
+curve.update("x", samples)
+~~~
+
+Use `samples.points` when you need the current raw NumPy array. Before the
+first build, the Array has not yet been evaluated and `.points` is `None`.
 
 ## Plot
 
@@ -363,7 +427,8 @@ Callbacks can be registered before or after `d.build()`. A callback registered b
 
 ## Dynamic data links
 
-Plot and Scatter objects inherit the Dynamic interface.
+Array, Plot, and Scatter objects inherit the Dynamic interface. Arrays
+produce ndarray values; Plot and Scatter use those values as function inputs.
 
 ### Link one value
 
@@ -399,7 +464,9 @@ Therefore, the names passed to update() must match the parameter names in func.
 
 When a Slider object is linked to a Plot or Scatter, the Slider registers that object as a callback target. During build(), the Slider connects its on_changed event to the linked object's _update() method. The linked Plot/Pointer is then recalculated when the Slider moves.
 
-Important: the two-argument form update(name, value) only adds a name if that name is not already present. It does not replace an existing key. Use unique names, or use the one-dictionary form when intentionally updating multiple values.
+Both update(name, value) and update(mapping) replace existing values.
+When a reactive source is replaced or no longer used by any input key, the
+object's subscription is updated so the old source no longer triggers it.
 
 ## Coordinate transformations
 
@@ -577,22 +644,26 @@ These are current implementation constraints, not general Matplotlib restriction
 - Supported Scatter kinds are exactly pointer and space. The source checks for space even though one error message still mentions line-space. Use space.
 - Grid, Separated, and Scatter Space do not recalculate their source coordinates from Dynamic inputs.
 - Line Graph and Pointer require a function and all of that function's named inputs to be registered before build().
+- A line-graph Array supplied through `points=` is automatically linked as the function's `x` input.
 - Pointer requires a linked input named x.
+- Array functions must return data convertible by `numpy.asarray`; their named inputs must be registered before build().
+- Circular dependencies between Array objects are rejected during build().
 - A Slider Axes cannot also contain Plot or Scatter objects.
 - All Sliders in one Axes must share the same orientation.
 - A horizontal Slider makes its whole GridSpec row thin; a vertical Slider makes its whole GridSpec column thin.
 - Use integer resolution >= 2 for Grid and Space.
-- The two-argument update(name, value) form does not overwrite an already-registered key. A one-dictionary update uses dict.update and can replace existing keys.
+- Both update(name, value) and update(mapping) replace existing keys and keep reactive subscriptions synchronized.
 - At least one Axes must exist before build().
 - build_en=False prevents build() from creating a Figure.
-- The current Style Manager is a module-level shared object. Configure styles sequentially and before building each figure.
-- The current _transform._update implementation calls the Axes transform-render routine twice. This is redundant work in the current source, not an additional feature.
+- Style proxies are bound to their owning objects while sharing the Display's style tree.
 
 | Symptom | Check |
 |---|---|
 | Missing function argument / TypeError | Register every function parameter with update(); names must match exactly. |
 | KeyError for x in Pointer | Register the required x input: pointer.update("x", value). |
-| Slider moves but a graph does not update | Link the Slider before build(); check the function names. |
+| Slider moves but a graph does not update | Link the Slider or Array before build(); check the function names. |
+| Array has no output before build | Call d.build() once; Arrays are evaluated as part of the build workflow. |
+| Line graph has mismatched X and Y lengths | Ensure the function returns one Y value for each current X sample. |
 | Error about Slider and Plot/Scatter sharing an Axes | Move the Slider to its own Axes. |
 | Error about mixed Slider orientations | Use the same axis value for all Sliders in that Axes. |
 | Grid/Space invalid slice step | Use integer resolution >= 2. |
