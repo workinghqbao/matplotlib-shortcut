@@ -693,3 +693,9 @@ Run the example from the repository root:
 ~~~bash
 python -m examples.dynamic_sampling
 ~~~
+
+Run the automated checks with the standard library test runner:
+
+~~~bash
+python -m unittest discover -s tests -v
+~~~
