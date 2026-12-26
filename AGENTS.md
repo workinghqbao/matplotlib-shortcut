@@ -47,15 +47,18 @@ d.points
 ### Array
 
 ~~~
-d.array(func)
+d.array(func=None)
+array.sample_range(value, delta)
 array.update(name, value)
 array.update(mapping)
 array.points
 ~~~
 
 - Array evaluates its function with named Dynamic inputs and stores the result as `numpy.asarray(result)` in `.points`.
-- Array function parameters are user-defined; `delta` is an example input name, not a built-in argument of `d.array()`.
-- A sampling function can convert a requested spacing into an integer stride using `delta / abs(display.step)`; document that the resulting spacing is quantized to the Display's sampling interval.
+- `d.array()` may be created without a custom function when a built-in Array operation will configure it.
+- `array.sample_range(value, delta)` is a built-in operation. It samples Display points from the Display's lower bound through `value`, using the nearest integer stride to `delta / abs(display.step)`.
+- The actual sample spacing is quantized to an integer multiple of the Display's sampling interval. Non-positive or non-finite delta values raise ValueError.
+- Custom Array operations remain supported through `d.array(func=callable)` and `.update()`.
 - Link inputs before `d.build()`. Arrays are evaluated before Axes, Plot, and Scatter objects are built.
 - Array may depend on Slider objects or other Arrays. Array dependencies are evaluated in dependency order.
 - When a linked Slider changes, Array recalculates and notifies its dependent Array, Plot, or Scatter objects.
@@ -189,6 +192,7 @@ scatter.style.set_sizes([40])
 - Do not reuse a Slider as a transform blend control unless its range is intentionally appropriate for the desired transformation.
 - Do not assume an ordinary Python value is reactive.
 - Array produces a NumPy ndarray through .points and can be used as a Dynamic input to another Array, Plot, or Scatter.
+- Built-in sample generation uses `array.sample_range(value, delta)`; do not reintroduce a user-defined sample_range function in examples unless demonstrating a custom operation.
 - For a line graph, passing an Array through points= automatically links it as x and uses it as the rendered X-coordinate samples.
 - Array dependencies are evaluated before Plot/Scatter build; cycles between Arrays are rejected.
 - A line graph recalculates its coordinate array when a linked Array changes length.
