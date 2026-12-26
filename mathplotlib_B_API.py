@@ -690,14 +690,9 @@ class display(_stylable):
             ]
 
         def _calculate(self):
-            try:
-                result = self.func(**self._get_value)
-            except TypeError as exc:
-                raise TypeError(
-                    "Could not evaluate Array func. Check that every "
-                    "function parameter has a matching .update() input."
-                ) from exc
-
+            # Preserve the original exception if the user's function itself
+            # raises TypeError; it may be unrelated to missing Dynamic inputs.
+            result = self.func(**self._get_value)
             self.points = np.asarray(result)
             return self.points
 
@@ -882,11 +877,13 @@ class display(_stylable):
                     Sampling factor used by Grid.
                 coordinate : array-like or None, default=None
                     Explicit line segments used by Separated.
-                points : array-like or None, default=None
+                points : array-like, reactive Array, or None, default=None
                     X-coordinate samples used only by this line graph.
                     If omitted, this Plot uses the parent Display's points.
-                    Pass the same array to `.update("x", points)` when the
-                    function expects an input named x.
+                    A reactive Array is automatically linked as the function's
+                    `x` input and as the rendered X-coordinate source. For a
+                    static array, register the function input with
+                    `.update("x", points)` when needed.
 
                 Notes
                 -----
@@ -1095,10 +1092,13 @@ class display(_stylable):
             coordinate : array-like or None, default=None
                 Line segments for `kind="separated"`, formatted as a
                 sequence of segments, each containing coordinate pairs.
-            points : array-like or None, default=None
+            points : array-like, reactive Array, or None, default=None
                 Independent X-coordinate samples for this line graph.
-                Defaults to `display.points`. The function's X input is
-                still registered explicitly with `.update("x", plot.points)`.
+                Defaults to `display.points`. A reactive Array is
+                automatically linked as the function's `x` input and the
+                rendered X-coordinate source. For static arrays, register
+                the function's X input explicitly with
+                `.update("x", plot.points)`.
 
             Returns
             -------
@@ -1188,7 +1188,7 @@ class display(_stylable):
 
                 else:
                     raise ValueError(
-                        f"""scatter kind "{self.kind}" is undefind. kind variable only has "pointer", "line-space"."""
+                        f"""scatter kind "{self.kind}" is undefined. kind variable only has "pointer", "space"."""
                         )
 
             def _update(self, _=None):
