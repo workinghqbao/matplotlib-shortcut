@@ -103,7 +103,7 @@ ax.slider(name, start, stop, init, step_res=1, axis=0)
 
 ## Dynamic data links
 
-Plot and Scatter inherit _dynamic.
+Array, Plot, and Scatter inherit _dynamic.
 
 Supported forms:
 
