@@ -641,7 +641,7 @@ plt.show()
 These are current implementation constraints, not general Matplotlib restrictions:
 
 - Supported Plot kinds are exactly line-graph, grid, and separated.
-- Supported Scatter kinds are exactly pointer and space. The source checks for space even though one error message still mentions line-space. Use space.
+- Supported Scatter kinds are exactly pointer and space.
 - Grid, Separated, and Scatter Space do not recalculate their source coordinates from Dynamic inputs.
 - Line Graph and Pointer require a function and all of that function's named inputs to be registered before build().
 - A line-graph Array supplied through `points=` is automatically linked as the function's `x` input.
