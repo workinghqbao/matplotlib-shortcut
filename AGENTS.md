@@ -54,6 +54,8 @@ array.points
 ~~~
 
 - Array evaluates its function with named Dynamic inputs and stores the result as `numpy.asarray(result)` in `.points`.
+- Array function parameters are user-defined; `delta` is an example input name, not a built-in argument of `d.array()`.
+- A sampling function can convert a requested spacing into an integer stride using `delta / abs(display.step)`; document that the resulting spacing is quantized to the Display's sampling interval.
 - Link inputs before `d.build()`. Arrays are evaluated before Axes, Plot, and Scatter objects are built.
 - Array may depend on Slider objects or other Arrays. Array dependencies are evaluated in dependency order.
 - When a linked Slider changes, Array recalculates and notifies its dependent Array, Plot, or Scatter objects.
@@ -202,3 +204,4 @@ scatter.style.set_sizes([40])
 - Prefer a separate Slider for each independent control.
 - Use a dedicated transform Slider with a 0..1 range when demonstrating interpolation.
 - Build once, after configuration, then call plt.show() or fig.savefig(...).
+- For multi-step examples, use numbered section banners and the same simple comment-based organization as the existing examples.
