@@ -33,6 +33,7 @@ Do not build before all objects, Dynamic links, transformations, and styles have
 ~~~python
 display(span, step, neg=True, build_en=True)
 d.ax(row, col)
+d.array(func)
 d.build()
 d.points
 ~~~
@@ -56,7 +57,7 @@ array.points
 - Link inputs before `d.build()`. Arrays are evaluated before Axes, Plot, and Scatter objects are built.
 - Array may depend on Slider objects or other Arrays. Array dependencies are evaluated in dependency order.
 - When a linked Slider changes, Array recalculates and notifies its dependent Array, Plot, or Scatter objects.
-- Circular dependencies between Arrays are rejected during build.
+- Circular dependencies between Arrays are rejected when links are registered or during build.
 - Before the first build, `.points` is None; it is an ndarray after Array evaluation.
 
 ### Plot
@@ -84,7 +85,7 @@ Only these kinds exist:
 - pointer: evaluates func using linked keyword inputs and combines Y with the required linked input named x.
 - space: creates a static two-dimensional point grid from display.points.
 
-Use space, not line-space. The source's error string is stale. Space uses points[::resolution - 1], so use integer resolution >= 2. Space does not dynamically recompute its source coordinates.
+Space uses points[::resolution - 1], so use integer resolution >= 2. Space does not dynamically recompute its source coordinates.
 
 ### Slider
 
