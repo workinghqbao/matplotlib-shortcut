@@ -8,11 +8,52 @@ from rich import print
 import copy
 
 class _dynamic:
+    """Internal data-link system shared by Plot and Scatter objects.
+
+    Use the public `.update()` method on a Plot or Scatter to provide named
+    inputs to its function. Slider values are registered as callbacks so
+    linked objects can recalculate when the Slider moves.
+    """
+
     def __init__(self):
         self.link_dict = {}
 
-    def update(self,*args): # name,obj or data
+    def update(self, *args):
+        """Register one or more named inputs for a Plot or Scatter function.
 
+        Supported forms
+        ---------------
+        update(name, value)
+            Register one input. The name must match a parameter in the
+            object's `func`.
+
+        update(mapping)
+            Register several inputs at once using a dictionary.
+
+        Values are resolved in this order:
+        1. Use `.points` when the supplied object has that attribute.
+        2. Otherwise use `.val` when the object has that attribute.
+        3. Otherwise pass the supplied value itself.
+
+        A Slider-like object with `.val` is also registered as a callback,
+        allowing the linked Plot or Pointer Scatter to update when it moves.
+
+        Notes
+        -----
+        The two-argument form does not replace a name that is already linked.
+        The dictionary form uses `dict.update()` and can replace existing
+        values. Register all required function inputs before `display.build()`.
+
+        Examples
+        --------
+        curve.update("x", d.points)
+        curve.update("amplitude", amplitude_slider)
+
+        curve.update({
+            "x": d.points,
+            "amplitude": amplitude_slider,
+        })
+        """
         if len(args) == 2:
             name, obj = args
 
@@ -54,6 +95,13 @@ class _dynamic:
         }
 
 class _transform:
+    """Internal slider-controlled coordinate transformation.
+
+    A transform changes one coordinate column of Plot and Scatter data.
+    Its control value is used as a linear blend between the original and
+    transformed coordinates.
+    """
+
     def __init__(self, ax, func, control, axis, ref_axis=None):
         self.ax = ax
         self.func = func
@@ -64,6 +112,18 @@ class _transform:
         self.control._import(self)
 
     def apply(self, coor):
+        """Return a copy of coordinates with this transformation applied.
+
+        Parameters
+        ----------
+        coor : array-like
+            Coordinate array whose final dimension contains X and Y.
+
+        Returns
+        -------
+        numpy.ndarray
+            Transformed copy. The original coordinate array is unchanged.
+        """
         coor = coor.copy()
 
         # coordinate đang bị bóp
@@ -162,13 +222,37 @@ PRESETS = {
 
 
 class _style:
+    """Shared style manager for preset inheritance and custom Matplotlib calls.
+
+    Presets are `"dark"` and `"light"`. Custom calls such as
+    `.style.set_title(...)` are recorded and applied during `display.build()`.
+    Presets inherit from display to Axes to child objects; custom calls do not.
+    """
+
     def __init__(self):
         self.style_dict = {}
         self.owner = None
 
     # .style("dark")
     def __call__(self, style=None):
+        """Set a named style preset for the object owning this style proxy.
 
+        Parameters
+        ----------
+        style : {"dark", "light"} or None
+            Preset to apply. If omitted, return the style proxy so that a
+            custom Matplotlib method can be chained.
+
+        Returns
+        -------
+        _style
+            The shared style proxy.
+
+        Examples
+        --------
+        d.style("dark")
+        ax.style("light")
+        """
         if style is not None:
 
             if style not in PRESETS:
@@ -190,6 +274,16 @@ class _style:
 
     # .style.set_xxx(...)
     def __getattr__(self, name):
+        """Create a deferred call to a method on the underlying Matplotlib object.
+
+        Attribute names are treated as Matplotlib method names. For example,
+        `ax.style.set_title("Graph")` is deferred until `d.build()`, then
+        calls `Axes.set_title("Graph")`. The method must exist on the
+        underlying object (Axes, LineCollection, PathCollection, or Slider).
+
+        Custom commands belong only to the object on which `.style` was
+        accessed; they are not inherited from a parent object.
+        """
 
         def save(*args, **kwargs):
 
@@ -488,8 +582,17 @@ style_manager = _style()
 
 
 class _stylable:
+    """Mixin that exposes the deferred `.style` configuration interface."""
+
     @property
-    def style(self):
+    def style:
+        """Return the style proxy bound to this object.
+
+        Use `obj.style("dark")` or `obj.style("light")` for a preset.
+        Use `obj.style.set_<matplotlib_method>(...)` to defer a Matplotlib
+        method call until the display is built. Custom commands are local to
+        this object and override its preset settings.
+        """
         style_manager.owner = self
         return style_manager
 
@@ -497,7 +600,42 @@ class _stylable:
 
 
 class display(_stylable):
-    def __init__(self,span,step,neg=True,build_en=True):
+    """Create and manage a Matplotlib figure with a GridSpec-based layout.
+
+    The display owns a shared one-dimensional coordinate array in
+    `display.points`. Create Axes with `.ax()`, add Plot/Scatter/Slider
+    objects, configure links and styles, and finally call `.build()`.
+
+    Parameters
+    ----------
+    span : float
+        Positive endpoint used to construct the coordinate range.
+    step : float
+        Spacing between coordinate samples.
+    neg : bool, default=True
+        If True, points range from `-span` to `span` (upper endpoint
+        excluded). If False, points range from 0 to `span`.
+    build_en : bool, default=True
+        If False, `.build()` does not create a Figure.
+
+    Examples
+    --------
+    d = display(span=10, step=0.05)
+    ax = d.ax(0, 0)
+    curve = ax.plot(lambda x: np.sin(x))
+    curve.update("x", d.points)
+    fig = d.build()
+    plt.show()
+    """
+
+    points: np.ndarray
+    """One-dimensional coordinate samples shared by Axes in this display."""
+
+    def __init__(self, span, step, neg=True, build_en=True):
+        """Initialize the display and generate its shared coordinate samples.
+
+        See the class documentation for parameter descriptions.
+        """
         self.span = span
         self.step = step
         self.neg = neg
@@ -512,7 +650,14 @@ class display(_stylable):
         self.axes = []
 
     class _ax(_stylable):
-        def __init__(self,display,row,col):
+        """One plotting area positioned within the parent display's GridSpec.
+
+        Create this object through `display.ax(row, col)`; do not instantiate
+        it directly. Add Plot, Scatter, Slider, or coordinate transforms
+        through its public methods.
+        """
+
+        def __init__(self, display, row, col):
             self.display = display
             self.row = row
             self.col = col
@@ -555,6 +700,49 @@ class display(_stylable):
             control,
             axis,
             ref_axis=None):
+            """Register a slider-controlled transformation for this Axes.
+
+            Parameters
+            ----------
+            func : callable
+                Coordinate transformation. With no `ref_axis`, it receives
+                the original selected coordinate. With `ref_axis`, it
+                receives two positional arguments:
+                `(old_selected_coordinate, reference_coordinate)`.
+            control : Slider
+                Slider-like object whose `.val` is the blend ratio.
+            axis : {0, 1}
+                Coordinate to transform: 0 for X, 1 for Y.
+            ref_axis : {0, 1} or None, default=None
+                Optional other coordinate supplied to `func`. When omitted,
+                the transformation depends only on the selected coordinate.
+
+            Returns
+            -------
+            _transform
+                The registered transformation object.
+
+            Notes
+            -----
+            The output coordinate is blended as
+            `old * (1 - control.val) + func_output * control.val`.
+            A control range of 0..1 gives interpolation from original to
+            fully transformed coordinates. The transform is applied to Plot
+            and Scatter coordinates in this Axes when they are rendered.
+
+            Examples
+            --------
+            # Move X toward x**2 as the Slider moves from 0 to 1.
+            ax.transform(lambda x: x**2, blend_slider, axis=0)
+
+            # Change Y using both Y and X.
+            ax.transform(
+                lambda y, x: y + x**2,
+                blend_slider,
+                axis=1,
+                ref_axis=0,
+            )
+            """
             transform = _transform(
                 self,
                 func,
@@ -580,8 +768,14 @@ class display(_stylable):
             for scatter in self.obj["scatter"]:
                 scatter._render()
 
-        class _plot(_dynamic,_stylable):
-            def __init__(self,ax,func=None,kind="line-graph",resolution=10,coordinate=None):
+        class _plot(_dynamic, _stylable):
+            """Plot object backed by a Matplotlib LineCollection.
+
+            Instances are returned by `ax.plot()`. Supported kinds are
+            `"line-graph"`, `"grid"`, and `"separated"`.
+            """
+
+            def __init__(self, ax, func=None, kind="line-graph", resolution=10, coordinate=None):
 
                 super().__init__()
 
@@ -663,13 +857,57 @@ class display(_stylable):
 
                 self._set_coor(coor)
         
-        def plot(self,func=None,kind="line-graph",resolution=10,coordinate=None):
-            plot = self._plot(self,func,kind,resolution,coordinate)
+        def plot(self, func=None, kind="line-graph", resolution=10, coordinate=None):
+            """Create a Plot object inside this Axes.
+
+            Parameters
+            ----------
+            func : callable or None, default=None
+                Function used by `kind="line-graph"`. Its keyword parameters
+                must be registered with the returned object's `.update()`.
+                For a line graph, X is always `display.points` and the
+                function result supplies Y.
+            kind : {"line-graph", "grid", "separated"}, default="line-graph"
+                `"line-graph"` evaluates `func` and draws a continuous
+                LineCollection; `"grid"` draws horizontal and vertical
+                coordinate lines; `"separated"` draws supplied line segments.
+            resolution : int, default=10
+                Sampling factor used by Grid. The implementation uses
+                `display.points[::resolution - 1]`; use an integer >= 2.
+                It is not a separate sampling interval for line-graph.
+            coordinate : array-like or None, default=None
+                Line segments for `kind="separated"`, formatted as a
+                sequence of segments, each containing coordinate pairs.
+
+            Returns
+            -------
+            _plot
+                Plot object. Use `.update()` to link function inputs and
+                `.style` to configure its LineCollection.
+
+            Examples
+            --------
+            curve = ax.plot(lambda x, a: a * np.sin(x))
+            curve.update("x", d.points)
+            curve.update("a", amplitude_slider)
+
+            grid = ax.plot(kind="grid", resolution=10)
+
+            segments = [[[0, 0], [1, 1]], [[1, 0], [0, 1]]]
+            lines = ax.plot(kind="separated", coordinate=segments)
+            """
+            plot = self._plot(self, func, kind, resolution, coordinate)
             self.obj["plot"].append(plot)
             return plot
 
-        class _scatter(_dynamic,_stylable):
-            def __init__(self,ax,func=None,kind="pointer",resolution=10):
+        class _scatter(_dynamic, _stylable):
+            """Scatter object backed by a Matplotlib PathCollection.
+
+            Instances are returned by `ax.scatter()`. Supported kinds are
+            `"pointer"` and `"space"`.
+            """
+
+            def __init__(self, ax, func=None, kind="pointer", resolution=10):
 
                 super().__init__()
 
@@ -744,13 +982,52 @@ class display(_stylable):
 
                 self._set_coor(coor)
 
-        def scatter(self,func=None,kind="pointer",resolution=10):
-            scatter = self._scatter(self,func,kind,resolution)
+        def scatter(self, func=None, kind="pointer", resolution=10):
+            """Create a Scatter object inside this Axes.
+
+            Parameters
+            ----------
+            func : callable or None, default=None
+                Function used by `kind="pointer"`. Register all function
+                inputs using the returned object's `.update()`. Pointer
+                requires an input named `x`, which supplies its X position;
+                the function result supplies Y.
+            kind : {"pointer", "space"}, default="pointer"
+                `"pointer"` draws one or more dynamic points.
+                `"space"` draws a static 2D grid of points made from the
+                display's coordinate samples.
+            resolution : int, default=10
+                Sampling factor used by Space. The implementation uses
+                `display.points[::resolution - 1]`; use an integer >= 2.
+
+            Returns
+            -------
+            _scatter
+                Scatter object. Use `.update()` to link Pointer inputs and
+                `.style` to configure the PathCollection.
+
+            Examples
+            --------
+            marker = ax.scatter(lambda x, a: a * np.sin(x))
+            marker.update("x", slider)
+            marker.update("a", amplitude)
+
+            point_grid = ax.scatter(kind="space", resolution=10)
+            """
+            scatter = self._scatter(self, func, kind, resolution)
             self.obj["scatter"].append(scatter)
             return scatter
 
         class _slider(_stylable):
-            def __init__(self,ax,name,start,stop,init,step_res=1,axis=0): # 0 is horizontal 1 is vertical; step resolute is how many x, 1 is the least
+            """Slider wrapper used to control Dynamic objects and transforms.
+
+            Instances are returned by `ax.slider()`. A Slider can be linked
+            to Plot/Pointer objects through `.update()`, or used as the
+            control argument of `ax.transform()`.
+            """
+
+            def __init__(self, ax, name, start, stop, init, step_res=1, axis=0):
+                """Store Slider configuration; the Matplotlib Slider is made in build()."""
                 self.ax = ax
                 self.name = name
                 self.start = start
@@ -794,23 +1071,89 @@ class display(_stylable):
 
             @property
             def val(self):
-                if hasattr(self,"build"):
+                """Current Slider value; before build(), this is the initial value."""
+                if hasattr(self, "build"):
                     return self.build.val
                 return self.init
 
-        def slider(self,name,start,stop,init,step_res=1,axis=0):
-            slider = self._slider(self,name,start,stop,init,step_res,axis)
+        def slider(self, name, start, stop, init, step_res=1, axis=0):
+            """Create a Slider in this Axes.
+
+            Parameters
+            ----------
+            name : str
+                Label displayed next to the Slider.
+            start, stop : float
+                Minimum and maximum Slider values.
+            init : float
+                Initial Slider value.
+            step_res : int, default=1
+                Integer multiplier of the parent display's step. The actual
+                step is `step_res * display.step`; must be an integer >= 1.
+            axis : {0, 1}, default=0
+                Orientation: 0 for horizontal, 1 for vertical.
+
+            Returns
+            -------
+            _slider
+                Slider wrapper. Read its current value with `.val`.
+
+            Notes
+            -----
+            An Axes containing Slider(s) cannot also contain Plot or Scatter
+            objects. All Sliders in the same Axes must use the same
+            orientation. The GridSpec row (horizontal) or column (vertical)
+            occupied by the Slider is made thin.
+
+            Examples
+            --------
+            amplitude = control_ax.slider(
+                name="Amplitude",
+                start=0,
+                stop=3,
+                init=1,
+            )
+            """
+            slider = self._slider(self, name, start, stop, init, step_res, axis)
             self.obj["slider"].append(slider)
             return slider
 
 
-    def ax(self,row,col):
-        ax = self._ax(self,row,col)
+    def ax(self, row, col):
+        """Create an Axes region inside this display's GridSpec.
+
+        Parameters
+        ----------
+        row, col : int or list[int, int]
+            GridSpec row and column index, or a two-item [start, stop] span.
+            The stop index is exclusive, following normal Python slicing.
+
+        Returns
+        -------
+        _ax
+            Axes wrapper on which to create Plot, Scatter, Slider, or
+            coordinate transformations.
+
+        Examples
+        --------
+        graph = d.ax(0, 0)
+        controls = d.ax(1, [0, 2])
+
+        Notes
+        -----
+        Create all Axes before calling `d.build()`. Keep Slider Axes
+        separate from Plot/Scatter Axes.
+        """
+        ax = self._ax(self, row, col)
         self.axes.append(ax)
         return ax
 
     def get_fig_gs(self):
+        """Create and return the Figure and its GridSpec layout.
 
+        This is an internal build helper. Most users should call `.build()`
+        instead of calling this method directly.
+        """
         row_max = max(
             ax.row[1] if isinstance(ax.row, list) else ax.row + 1
             for ax in self.axes
@@ -884,7 +1227,27 @@ class display(_stylable):
         return self.fig, self.gs
         
     def build(self):
+        """Build and return the Matplotlib Figure from the declared objects.
 
+        The method creates the Figure and GridSpec, builds every Axes and
+        its Plot/Scatter/Slider objects, then applies the configured styles.
+
+        Returns
+        -------
+        matplotlib.figure.Figure or None
+            The completed Figure when `build_en=True`; otherwise None.
+
+        Notes
+        -----
+        Configure Axes, objects, Dynamic links, transforms, and styles before
+        calling this method. Call it once, then use `plt.show()` or
+        `fig.savefig(...)`.
+
+        Examples
+        --------
+        fig = d.build()
+        plt.show()
+        """
         if self.build_en == True:
 
             self.fig = plt.figure()
