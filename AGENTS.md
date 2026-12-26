@@ -17,7 +17,7 @@ Use this workflow:
 2. Create d = display(span, step, neg=True, build_en=True).
 3. Create Axes with d.ax(row, col).
 4. Add Plot, Scatter, and Slider objects to their Axes.
-5. Create reactive Arrays with d.array(func), then register their inputs.
+5. Create reactive Arrays with d.array(func=None), then configure a built-in operation or register custom function inputs.
 6. Register every Plot/Scatter function input with .update(...).
 7. Register transformations with ax.transform(...).
 8. Configure preset and custom styles.
@@ -33,7 +33,7 @@ Do not build before all objects, Dynamic links, transformations, and styles have
 ~~~python
 display(span, step, neg=True, build_en=True)
 d.ax(row, col)
-d.array(func)
+d.array(func=None)
 d.build()
 d.points
 ~~~
