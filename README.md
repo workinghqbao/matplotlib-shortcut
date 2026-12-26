@@ -180,7 +180,7 @@ Create a reactive Array with:
 samples = d.array(func=sample_range)
 samples.update({
     "value": limit_slider,
-    "divide": divide_slider,
+    "delta": sample_delta,
 })
 ~~~
 
@@ -192,20 +192,29 @@ Dynamic object; the resolver reads its `.points` value.
 ### Example: Slider-controlled sampling
 
 ~~~python
-def sample_range(value, divide):
+def sample_range(value, delta):
     lower_bound = -d.span if d.neg else 0
     tolerance = abs(d.step) * 1e-9
+
+    if not np.isfinite(delta) or delta <= 0:
+        raise ValueError("delta must be a positive finite number.")
+
+    stride = max(
+        1,
+        int(np.floor(delta / abs(d.step) + 0.5))
+    )
+
     mask = (
         (d.points >= lower_bound - tolerance)
         & (d.points <= value + tolerance)
     )
-    stride = max(1, int(round(divide)))
+
     return d.points[mask][::stride]
 
 samples = d.array(func=sample_range)
 samples.update({
     "value": limit_slider,
-    "divide": divide_slider,
+    "delta": sample_delta,
 })
 
 curve = ax_graph.plot(
@@ -215,9 +224,24 @@ curve = ax_graph.plot(
 curve.update("a", amplitude_slider)
 ~~~
 
+Here, `delta` is the requested distance between adjacent samples. The
+function converts it to an integer stride using:
+
+~~~
+stride = max(1, nearest_integer(delta / abs(d.step)))
+~~~
+
+The actual spacing is `stride * abs(d.step)`, because the source samples
+come from `d.points`. A requested spacing that is not an exact multiple of
+`d.step` is rounded to the nearest available spacing. For example, with
+`d.step = 0.05`, a requested `delta = 0.93` produces a stride of 19 and
+an actual spacing of 0.95. Values smaller than `abs(d.step)` use a stride
+of 1.
+
 When `d.build()` runs, Arrays are evaluated before Plot and Scatter objects.
 If one Array depends on another Array, the dependency is evaluated first.
-Circular Array dependencies raise a ValueError when the links are registered or when the Arrays are built.
+Circular Array dependencies raise a ValueError when the links are registered
+or when the Arrays are built.
 
 After build, changing a linked Slider recalculates the Array, replaces its
 `.points` ndarray, and notifies its dependents. A line graph created with
@@ -675,3 +699,4 @@ These are current implementation constraints, not general Matplotlib restriction
 - [AI coding rules](AGENTS.md)
 - [Legacy instructions](Instruction.md)
 - [Example directory](examples/)
+- [Dynamic sampling with delta](examples/dynamic_sampling.py)
