@@ -663,15 +663,16 @@ class display(_stylable):
     class _array(_dynamic):
         """Reactive NumPy array generated from named Dynamic inputs.
 
-        Instances are created with `display.array(func)`. Link function
-        parameters with `.update()`; Slider or Array changes automatically
-        recalculate this object's `.points` ndarray and notify dependents.
+        Instances are created with `display.array(func=None)`. Use
+        `.sample_range()` for Display-based sampling, or pass a custom
+        function and link its inputs with `.update()`. Slider or Array
+        changes automatically recalculate `.points` and notify dependents.
         """
 
-        def __init__(self, display, func):
+        def __init__(self, display, func=None):
             super().__init__()
-            if not callable(func):
-                raise TypeError("func must be callable.")
+            if func is not None and not callable(func):
+                raise TypeError("func must be callable or None.")
 
             self.display = display
             self.func = func
@@ -731,7 +732,69 @@ class display(_stylable):
 
             return super().update(*args)
 
+        def sample_range(self, value, delta):
+            """Configure this Array to sample Display points over a range.
+
+            Parameters
+            ----------
+            value : float or Slider
+                Upper sampling limit. The lower limit is the Display's
+                lower bound: -display.span when neg=True, otherwise zero.
+            delta : float or Slider
+                Requested distance between adjacent samples. The value is
+                converted to the nearest integer stride of display.step.
+
+            Returns
+            -------
+            _array
+                This Array object, allowing method chaining.
+
+            Examples
+            --------
+            points = d.array().sample_range(
+                value=limit_slider,
+                delta=spacing_slider,
+            )
+            """
+            self.func = self._sample_range
+            self.update({
+                "value": value,
+                "delta": delta,
+            })
+            return self
+
+        def _sample_range(self, value, delta):
+            """Return Display samples using the requested physical spacing."""
+            step = abs(self.display.step)
+
+            if not np.isscalar(delta) or not np.isfinite(delta) or delta <= 0:
+                raise ValueError("delta must be a positive finite number.")
+
+            if step == 0:
+                raise ValueError("display.step must be non-zero.")
+
+            lower_bound = -self.display.span if self.display.neg else 0
+            tolerance = step * 1e-9
+
+            stride = max(
+                1,
+                int(np.floor(delta / step + 0.5))
+            )
+
+            mask = (
+                (self.display.points >= lower_bound - tolerance) &
+                (self.display.points <= value + tolerance)
+            )
+
+            return self.display.points[mask][::stride]
+
         def _calculate(self):
+            if self.func is None:
+                raise RuntimeError(
+                    "This Array has no function. Pass func=... to d.array() "
+                    "or configure it with .sample_range(...) before build()."
+                )
+
             # Preserve the original exception if the user's function itself
             # raises TypeError; it may be unrelated to missing Dynamic inputs.
             result = self.func(**self._get_value)
@@ -1450,14 +1513,15 @@ class display(_stylable):
             return slider
 
 
-    def array(self, func):
-        """Create a reactive NumPy Array from a function.
+    def array(self, func=None):
+        """Create a reactive NumPy Array.
 
         Parameters
         ----------
-        func : callable
-            Function evaluated with named inputs registered through
-            the returned object's .update() method.
+        func : callable or None, default=None
+            Optional function evaluated with named inputs registered through
+            the returned object's .update() method. When omitted, configure
+            the Array with a built-in method such as .sample_range().
 
         Returns
         -------
@@ -1466,8 +1530,15 @@ class display(_stylable):
 
         Examples
         --------
-        samples = d.array(func=sample_range)
-        samples.update({"value": limit_slider, "divide": divide_slider})
+        # Built-in Display sampling:
+        samples = d.array().sample_range(
+            value=limit_slider,
+            delta=spacing_slider,
+        )
+
+        # Custom Array function:
+        samples = d.array(func=custom_function)
+        samples.update({"scale": scale_slider})
 
         curve = ax.plot(func=lambda x: np.sin(x), points=samples)
         """
