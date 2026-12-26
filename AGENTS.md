@@ -45,12 +45,12 @@ d.points
 ### Plot
 
 ~~~python
-ax.plot(func=None, kind="line-graph", resolution=10, coordinate=None)
+ax.plot(func=None, kind="line-graph", resolution=10, coordinate=None, points=None)
 ~~~
 
 Only these kinds exist:
 
-- line-graph: evaluates func using the registered keyword inputs, then pairs Y with display.points.
+- line-graph: evaluates func using registered keyword inputs, then pairs Y with this Plot's `points` array. The optional `points` argument defaults to `display.points`; separate Plot instances may use different arrays.
 - grid: creates vertical/horizontal LineCollection segments from display.points.
 - separated: creates a LineCollection from caller-supplied coordinate segments.
 
@@ -156,6 +156,11 @@ scatter.style.set_sizes([40])
 - Do not invent methods such as show(), save(), add_plot(), set_data(), or set_theme() unless they are added to the source.
 - Do not confuse this API's Plot/Scatter with native Axes.plot or Axes.scatter. Plot uses LineCollection; Scatter uses PathCollection.
 - Do not claim Grid, Separated, or Space are Dynamic.
+- The optional `points` parameter of `ax.plot(..., kind="line-graph", points=...)` controls only that Plot's X sampling array.
+- If `points` is omitted, a line graph uses `ax.display.points`.
+- When a line graph function expects an argument named `x`, register the same sampling array explicitly: `plot.update("x", plot.points)`.
+- Different line-graph Plot objects in the same Display/Axes may use arrays of different lengths. Their X and calculated Y arrays must have matching lengths.
+- The `points` argument is currently intended for `line-graph`; Grid continues to derive its grid from `display.points`, and Separated uses `coordinate`.
 - Do not put Slider and Plot/Scatter in the same Axes.
 - Do not reuse a Slider as a transform blend control unless its range is intentionally appropriate for the desired transformation.
 - Do not assume an ordinary Python value is reactive.
