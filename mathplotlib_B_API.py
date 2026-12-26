@@ -585,7 +585,7 @@ class _stylable:
     """Mixin that exposes the deferred `.style` configuration interface."""
 
     @property
-    def style:
+    def style(self):
         """Return the style proxy bound to this object.
 
         Use `obj.style("dark")` or `obj.style("light")` for a preset.
