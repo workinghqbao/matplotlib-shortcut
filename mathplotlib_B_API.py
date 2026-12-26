@@ -612,8 +612,9 @@ class display(_stylable):
     """Create and manage a Matplotlib figure with a GridSpec-based layout.
 
     The display owns a shared one-dimensional coordinate array in
-    `display.points`. Create Axes with `.ax()`, add Plot/Scatter/Slider
-    objects, configure links and styles, and finally call `.build()`.
+    `display.points`. Create reactive Arrays with `.array()`, create Axes
+    with `.ax()`, add Plot/Scatter/Slider objects, configure links and
+    styles, and finally call `.build()`.
 
     Parameters
     ----------
