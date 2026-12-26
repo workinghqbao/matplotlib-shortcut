@@ -217,7 +217,7 @@ curve.update("a", amplitude_slider)
 
 When `d.build()` runs, Arrays are evaluated before Plot and Scatter objects.
 If one Array depends on another Array, the dependency is evaluated first.
-Circular Array dependencies raise a ValueError.
+Circular Array dependencies raise a ValueError when the links are registered or when the Arrays are built.
 
 After build, changing a linked Slider recalculates the Array, replaces its
 `.points` ndarray, and notifies its dependents. A line graph created with
