@@ -160,7 +160,10 @@ scatter.style.set_sizes([40])
 - If `points` is omitted, a line graph uses `ax.display.points`.
 - When a line graph function expects an argument named `x`, register the same sampling array explicitly: `plot.update("x", plot.points)`.
 - Different line-graph Plot objects in the same Display/Axes may use arrays of different lengths. Their X and calculated Y arrays must have matching lengths.
-- The `points` argument is currently intended for `line-graph`; Grid continues to derive its grid from `display.points`, and Separated uses `coordinate`.
+- The `points` argument is intended for `line-graph`; Grid continues to derive its grid from `display.points`, and Separated uses `coordinate`.
+- A line-graph Plot exposes `.set_points(points)` to replace its own sampling array. It must receive a one-dimensional array. If the Plot has a linked `"x"` input, set_points synchronizes that input automatically. If already built, it recalculates and redraws immediately.
+- A Slider wrapper exposes `.on_changed(callback)`. The callback must accept one positional argument: the new Slider value. Callbacks may be registered before or after build; pre-build callbacks are connected during Slider build.
+- Use Slider callbacks with Plot.set_points() for live sampling windows. Set the initial Plot points from the Slider's initial value before build, then register the callback.
 - Do not put Slider and Plot/Scatter in the same Axes.
 - Do not reuse a Slider as a transform blend control unless its range is intentionally appropriate for the desired transformation.
 - Do not assume an ordinary Python value is reactive.
