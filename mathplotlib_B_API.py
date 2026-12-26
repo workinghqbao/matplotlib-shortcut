@@ -865,6 +865,60 @@ class display(_stylable):
                     
                 self.artist.add_collection(self.build)
 
+            def set_points(self, points):
+                """Replace this line graph's sampling array and redraw it.
+
+                Parameters
+                ----------
+                points : array-like
+                    One-dimensional X-coordinate samples for this Plot.
+
+                Returns
+                -------
+                _plot
+                    This Plot object, allowing method chaining.
+
+                Notes
+                -----
+                If this Plot has a Dynamic input named "x", that input is
+                updated automatically. If the Plot has already been built,
+                its Y values are recalculated and the rendered line is
+                refreshed immediately. This method is intended for
+                kind="line-graph".
+
+                Examples
+                --------
+                # Keep only Display samples between zero and the Slider value.
+                def update_range(value):
+                    samples = d.points[
+                        (d.points >= 0) & (d.points <= value)
+                    ]
+                    curve.set_points(samples)
+                """
+                if self.kind != "line-graph":
+                    raise ValueError(
+                        "set_points() is only supported for kind='line-graph'."
+                    )
+
+                new_points = np.asarray(points)
+                if new_points.ndim != 1:
+                    raise ValueError(
+                        "Plot points must be a one-dimensional array."
+                    )
+
+                self.points = new_points
+
+                # Keep the function's X input synchronized with the rendered X.
+                if "x" in self.link_dict:
+                    self.link_dict["x"] = self.points
+
+                # Before build(), _build() will calculate and render using
+                # the latest points. After build(), update immediately.
+                if hasattr(self, "build"):
+                    self._update()
+
+                return self
+
             def _update(self, _=None):
                 if self.kind == "line-graph":
                     self._cal()
@@ -1102,10 +1156,53 @@ class display(_stylable):
                 self.init = init
                 self.axis = axis
 
-                self.update_list=[]
+                self.update_list = []
+                self.callbacks = []
 
-            def _import(self,value):
+            def _import(self, value):
+                """Register an internal Dynamic object for Slider updates."""
                 self.update_list.append(value)
+
+            def on_changed(self, callback):
+                """Register a callback to run whenever this Slider changes.
+
+                Parameters
+                ----------
+                callback : callable
+                    Function called with the new Slider value as its only
+                    positional argument.
+
+                Returns
+                -------
+                callable or int
+                    Before build(), returns the callback function after
+                    storing it for later connection. After build(), returns
+                    Matplotlib's callback connection ID.
+
+                Notes
+                -----
+                Register callbacks before or after display.build(). A
+                callback registered before build() is connected when the
+                Matplotlib Slider is created.
+
+                Examples
+                --------
+                def update_sampling(value):
+                    samples = d.points[
+                        (d.points >= 0) & (d.points <= value)
+                    ]
+                    curve.set_points(samples)
+
+                limit_slider.on_changed(update_sampling)
+                """
+                if not callable(callback):
+                    raise TypeError("callback must be callable.")
+
+                if hasattr(self, "build"):
+                    return self.build.on_changed(callback)
+
+                self.callbacks.append(callback)
+                return callback
 
             def _build(self, artist):
                 # GridSpec already allocated this Axes.
@@ -1130,6 +1227,9 @@ class display(_stylable):
 
                 for value in self.update_list:
                     self.build.on_changed(value._update)
+
+                for callback in self.callbacks:
+                    self.build.on_changed(callback)
 
             @property
             def val(self):
