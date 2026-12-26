@@ -17,11 +17,12 @@ Use this workflow:
 2. Create d = display(span, step, neg=True, build_en=True).
 3. Create Axes with d.ax(row, col).
 4. Add Plot, Scatter, and Slider objects to their Axes.
-5. Register every Plot/Scatter function input with .update(...).
-6. Register transformations with ax.transform(...).
-7. Configure preset and custom styles.
-8. Call d.build() once, after configuration.
-9. Display or save the returned Figure using Matplotlib.
+5. Create reactive Arrays with d.array(func), then register their inputs.
+6. Register every Plot/Scatter function input with .update(...).
+7. Register transformations with ax.transform(...).
+8. Configure preset and custom styles.
+9. Call d.build() once, after configuration.
+10. Display or save the returned Figure using Matplotlib.
 
 Do not build before all objects, Dynamic links, transformations, and styles have been configured.
 
@@ -42,6 +43,22 @@ d.points
 - At least one Axes must be created before build().
 - build_en=False means build() does not create or return a Figure.
 
+### Array
+
+~~~
+d.array(func)
+array.update(name, value)
+array.update(mapping)
+array.points
+~~~
+
+- Array evaluates its function with named Dynamic inputs and stores the result as `numpy.asarray(result)` in `.points`.
+- Link inputs before `d.build()`. Arrays are evaluated before Axes, Plot, and Scatter objects are built.
+- Array may depend on Slider objects or other Arrays. Array dependencies are evaluated in dependency order.
+- When a linked Slider changes, Array recalculates and notifies its dependent Array, Plot, or Scatter objects.
+- Circular dependencies between Arrays are rejected during build.
+- Before the first build, `.points` is None; it is an ndarray after Array evaluation.
+
 ### Plot
 
 ~~~python
@@ -50,7 +67,7 @@ ax.plot(func=None, kind="line-graph", resolution=10, coordinate=None, points=Non
 
 Only these kinds exist:
 
-- line-graph: evaluates func using registered keyword inputs, then pairs Y with this Plot's `points` array. The optional `points` argument defaults to `display.points`; separate Plot instances may use different arrays.
+- line-graph: evaluates func using registered keyword inputs, then pairs Y with this Plot's current X samples. The optional `points` argument defaults to `display.points`; it may also receive a reactive Array, which is automatically linked as the function's `x` input and the rendered X-coordinate source. Separate Plot instances may use different arrays.
 - grid: creates vertical/horizontal LineCollection segments from display.points.
 - separated: creates a LineCollection from caller-supplied coordinate segments.
 
@@ -104,11 +121,12 @@ Value resolution priority:
 
 Function argument names must exactly match the names registered through update(). Every required input must be registered before build().
 
-When a linked object exposes val, update() calls that object's _import() method to register the callback. Slider callbacks are connected during Slider build. Do not assume plain numbers, arrays, or lists are reactive.
+Reactive source objects expose `_import()` and `_unimport()`. Dynamic.update() registers and removes subscriptions as links change. Sliders and Arrays implement this protocol; plain numbers, NumPy arrays, and lists are not reactive.
 
 Important implementation detail:
-- update(name, value) adds the name only if it is not already present; it does not replace the existing value.
-- update(mapping) calls dict.update and can replace existing keys.
+- Both update(name, value) and update(mapping) replace existing values.
+- Replacing a source removes the old subscription when no other input key still references that source.
+- A source is subscribed only once per dependent object, even when it is linked under multiple input names.
 - Pointer reads the key x directly; always link x for a Pointer.
 
 ## Coordinate transformations
@@ -158,7 +176,7 @@ scatter.style.set_sizes([40])
 - Do not claim Grid, Separated, or Space are Dynamic.
 - The optional `points` parameter of `ax.plot(..., kind="line-graph", points=...)` controls only that Plot's X sampling array.
 - If `points` is omitted, a line graph uses `ax.display.points`.
-- When a line graph function expects an argument named `x`, register the same sampling array explicitly: `plot.update("x", plot.points)`.
+- When a line graph function expects an argument named `x`, register the X samples explicitly with `plot.update("x", plot.points)`, or pass a reactive Array through `points=array` to link it automatically.
 - Different line-graph Plot objects in the same Display/Axes may use arrays of different lengths. Their X and calculated Y arrays must have matching lengths.
 - The `points` argument is intended for `line-graph`; Grid continues to derive its grid from `display.points`, and Separated uses `coordinate`.
 - A line-graph Plot exposes `.set_points(points)` to replace its own sampling array. It must receive a one-dimensional array. If the Plot has a linked `"x"` input, set_points synchronizes that input automatically. If already built, it recalculates and redraws immediately.
@@ -167,6 +185,10 @@ scatter.style.set_sizes([40])
 - Do not put Slider and Plot/Scatter in the same Axes.
 - Do not reuse a Slider as a transform blend control unless its range is intentionally appropriate for the desired transformation.
 - Do not assume an ordinary Python value is reactive.
+- Array produces a NumPy ndarray through .points and can be used as a Dynamic input to another Array, Plot, or Scatter.
+- For a line graph, passing an Array through points= automatically links it as x and uses it as the rendered X-coordinate samples.
+- Array dependencies are evaluated before Plot/Scatter build; cycles between Arrays are rejected.
+- A line graph recalculates its coordinate array when a linked Array changes length.
 - Use NumPy-vectorized functions for array-valued Line Graphs and Pointers.
 - Keep all required .update() links explicit in examples.
 - Preserve the source API and naming unless the task explicitly asks to change them.
