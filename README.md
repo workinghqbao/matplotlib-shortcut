@@ -219,6 +219,38 @@ coarse_curve.update("x", coarse_curve.points)
 
 Both curves share the same Display and Axes, but use different numbers of samples. When a linked Slider changes, each line graph recalculates using its own X samples. The Plot's `points` property is the sampling array used to form its rendered X coordinates.
 
+### Change a Plot's sampling while the program runs
+
+Use `.set_points(new_points)` to replace one line graph's sampling array. If the Plot has an input named `x`, it is synchronized automatically. If the Plot is already built, the line is recalculated and redrawn immediately.
+
+~~~python
+# A Slider controls the upper endpoint of this Plot's sample range.
+limit = control_ax.slider(
+    name="t",
+    start=0,
+    stop=10,
+    init=1,
+)
+
+def samples_from_zero_to(value):
+    return d.points[
+        (d.points >= 0) & (d.points <= value)
+    ]
+
+curve = ax.plot(
+    func=lambda x: np.sin(x),
+    points=samples_from_zero_to(limit.val),
+)
+curve.update("x", curve.points)
+
+def update_sampling(value):
+    curve.set_points(samples_from_zero_to(value))
+
+limit.on_changed(update_sampling)
+~~~
+
+The initial sampling is set from `limit.val` before build, so the first render already shows the correct interval. When the user moves the Slider, `on_changed` receives the new value and `set_points` updates only this Plot. Other Plots and `d.points` remain unchanged.
+
 ### Grid
 
 Grid creates vertical and horizontal LineCollection segments from d.points:
@@ -314,7 +346,20 @@ The actual Slider step is:
 slider_step = step_res * d.step
 ~~~
 
-Read the current value with slider.val. Before build(), it returns init; after build(), it returns the current Matplotlib Slider value.
+Read the current value with `slider.val`. Before build(), it returns `init`; after build(), it returns the current Matplotlib Slider value.
+
+### Register a Slider callback
+
+Use `.on_changed(callback)` to run a function whenever the Slider moves. The callback receives the new Slider value.
+
+~~~python
+def report_value(value):
+    print("New value:", value)
+
+slider.on_changed(report_value)
+~~~
+
+Callbacks can be registered before or after `d.build()`. A callback registered before build is connected when the underlying Matplotlib Slider is created.
 
 ## Dynamic data links
 
